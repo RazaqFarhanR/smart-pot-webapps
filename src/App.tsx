@@ -1,114 +1,78 @@
-import { useState } from "react"
-import { TooltipProvider } from "@/components/ui/tooltip"
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
-import { AppSidebar } from "@/layouts/app-sidebar"
-import { TopNavbar } from "@/layouts/top-navbar"
-import { NAVIGATION_ROUTES, type NavTabId } from "@/config/navigation"
-import type { TelemetryRecord } from "@/types"
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
+import { AppLayout } from "@/components/layout/AppLayout"
+import { lazy, Suspense, useEffect, useState } from "react"
+import { ApiError, SESSION_ENDED } from "@/lib/api"
+import { authApi } from "@/api/authApi"
+import { Login } from "@/pages/Login"
+import { Button } from "@/components/ui/button"
+import { Dashboard } from "@/pages/Dashboard"
+import { Benchmark } from "@/pages/Benchmark/Benchmark"
+import { DeviceMonitor } from "@/pages/DeviceMonitor"
+import { PageLoader } from "@/components/PageLoader"
 
-// Sample dataset mock berbasis format telemetry ESP32-S3
-const initialTelemetry: TelemetryRecord[] = [
-  {
-    id: 1,
-    device_id: "esp32s3-pot-01",
-    record_seq: 142,
-    timestamp: "2026-11-15T21:00:00Z",
-    timestamp_quality: "rtc_synced",
-    temp_c: 28.4,
-    humidity_pct: 65.2,
-    light_lux: 1250,
-    soil_raw: 2150,
-    soil_pct: 48.6,
-    pump_status: 0,
-    pump_duration_sec: 0,
-    wifi_rssi: -58,
-    free_heap_bytes: 188928,
-    error_code: 0,
-    received_at: "2026-11-15T21:00:01Z",
-  },
-  {
-    id: 2,
-    device_id: "esp32s3-pot-01",
-    record_seq: 141,
-    timestamp: "2026-11-15T20:50:00Z",
-    timestamp_quality: "rtc_synced",
-    temp_c: 28.6,
-    humidity_pct: 64.8,
-    light_lux: 1420,
-    soil_raw: 2162,
-    soil_pct: 48.2,
-    pump_status: 0,
-    pump_duration_sec: 0,
-    wifi_rssi: -59,
-    free_heap_bytes: 188928,
-    error_code: 0,
-    received_at: "2026-11-15T20:50:01Z",
-  },
-  {
-    id: 3,
-    device_id: "esp32s3-pot-01",
-    record_seq: 140,
-    timestamp: "2026-11-15T20:40:00Z",
-    timestamp_quality: "rtc_synced",
-    temp_c: 29.1,
-    humidity_pct: 63.5,
-    light_lux: 1680,
-    soil_raw: 2180,
-    soil_pct: 47.5,
-    pump_status: 0,
-    pump_duration_sec: 0,
-    wifi_rssi: -57,
-    free_heap_bytes: 188928,
-    error_code: 0,
-    received_at: "2026-11-15T20:40:01Z",
-  },
-]
+const DataLogger = lazy(() => import("@/pages/DataLogger").then(m => ({ default: m.DataLogger })))
+const SESSION_CHECK_MS = 60_000
 
+export type ViewContext = { refreshKey: number; refresh: () => void }
+
+function AppRoutes() {
+  const { pathname } = useLocation()
+  const [state, setState] = useState<"checking" | "signed-in" | "guest" | "offline">("checking")
+  useEffect(() => {
+    const ended = () => setState("guest")
+    window.addEventListener(SESSION_ENDED, ended)
+    return () => window.removeEventListener(SESSION_ENDED, ended)
+  }, [])
+  useEffect(() => {
+    if (state !== "signed-in") return
+    const controller = new AbortController()
+    let pending = false
+    async function checkSession() {
+      if (document.hidden || pending) return
+      pending = true
+      try { await authApi.me(controller.signal) }
+      catch { /* Klien API menangani 401. Gangguan koneksi tidak membatalkan sesi. */ }
+      finally { pending = false }
+    }
+    const timer = window.setInterval(checkSession, SESSION_CHECK_MS)
+    document.addEventListener("visibilitychange", checkSession)
+    window.addEventListener("pageshow", checkSession)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", checkSession)
+      window.removeEventListener("pageshow", checkSession)
+    }
+  }, [state])
+  useEffect(() => {
+    if (state !== "checking") return
+    const controller = new AbortController()
+    authApi.me(controller.signal).then(() => {
+      if (!controller.signal.aborted) setState("signed-in")
+    }).catch(error => {
+      if (!controller.signal.aborted) setState(error instanceof ApiError && error.status === 401 ? "guest" : "offline")
+    })
+    return () => controller.abort()
+  }, [state])
+  if (state === "checking") return <PageLoader label="Memeriksa sesi…" />
+  if (state === "offline") return <main className="grid min-h-dvh place-content-center justify-items-center gap-4">
+    <p role="alert">Server tidak dapat dihubungi.</p>
+    <Button onClick={() => setState("checking")}>Coba lagi</Button>
+  </main>
+  if (state === "guest") return pathname === "/login"
+    ? <Login onSuccess={() => setState("signed-in")} />
+    : <Navigate replace to="/login" />
+  if (pathname === "/login") return <Navigate replace to="/" />
+  return <Routes>
+    <Route element={<AppLayout />}>
+      <Route index element={<Dashboard />} />
+      <Route path="devices" element={<DeviceMonitor />} />
+      <Route path="data-logger" element={<Suspense fallback={<PageLoader label="Memuat Data Logger…" />}><DataLogger /></Suspense>} />
+      <Route path="benchmark" element={<Benchmark />} />
+    </Route>
+    <Route path="*" element={<Navigate replace to="/" />} />
+  </Routes>
+}
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTabId>("overview")
-  const [data] = useState<TelemetryRecord[]>(initialTelemetry)
-  const [isRefreshing, setIsRefreshing] = useState(false)
-  const latest = data[0]
-
-  const handleRefresh = () => {
-    setIsRefreshing(true)
-    setTimeout(() => {
-      setIsRefreshing(false)
-    }, 600)
-  }
-
-  // Get active route configuration (Open-Closed Principle)
-  const currentRoute = NAVIGATION_ROUTES.find((r) => r.id === activeTab)
-  const ActivePage = currentRoute?.component
-
-  return (
-    <TooltipProvider delayDuration={0}>
-      <SidebarProvider defaultOpen={true}>
-        {/* Modern Collapsible Sidebar */}
-        <AppSidebar activeTab={activeTab} onSelectTab={setActiveTab} />
-
-        {/* Main Application Inset */}
-        <SidebarInset className="min-h-screen bg-background flex flex-col">
-          {/* Sticky Top Navbar */}
-          <TopNavbar
-            activeTab={activeTab}
-            isRefreshing={isRefreshing}
-            onRefresh={handleRefresh}
-          />
-
-          {/* Dynamic Content Body */}
-          <main className="flex-1 p-4 md:p-8 space-y-6 max-w-7xl w-full mx-auto">
-            {ActivePage && (
-              <ActivePage
-                data={data}
-                latest={latest}
-                onNavigateToTelemetry={() => setActiveTab("telemetri")}
-                onNavigateToTestbed={() => setActiveTab("testbed")}
-              />
-            )}
-          </main>
-        </SidebarInset>
-      </SidebarProvider>
-    </TooltipProvider>
-  )
+  return <BrowserRouter><AppRoutes /></BrowserRouter>
 }
