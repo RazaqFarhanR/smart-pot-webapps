@@ -6,7 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useTheme } from "./theme-provider"
+import { useTheme } from "./ThemeProvider"
 
 export function ThemeToggle() {
   const { theme, setTheme, resolvedTheme } = useTheme()
@@ -25,30 +25,30 @@ export function ThemeToggle() {
           ) : (
             <Sun className="size-4 text-amber-500 transition-all" />
           )}
-          <span className="sr-only">Toggle theme</span>
+          <span className="sr-only">Ubah tema</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="text-xs min-w-[130px]">
+      <DropdownMenuContent align="end" className="text-xs min-w-32.5">
         <DropdownMenuItem
           onClick={() => setTheme("light")}
           className={`gap-2 cursor-pointer ${theme === "light" ? "font-semibold text-emerald-600 dark:text-emerald-400" : ""}`}
         >
           <Sun className="size-3.5 text-amber-500" />
-          <span>Light Mode</span>
+          <span>Mode Terang</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => setTheme("dark")}
           className={`gap-2 cursor-pointer ${theme === "dark" ? "font-semibold text-emerald-600 dark:text-emerald-400" : ""}`}
         >
           <Moon className="size-3.5 text-emerald-400" />
-          <span>Dark Mode</span>
+          <span>Mode Gelap</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => setTheme("system")}
           className={`gap-2 cursor-pointer ${theme === "system" ? "font-semibold text-emerald-600 dark:text-emerald-400" : ""}`}
         >
           <Laptop className="size-3.5 text-neutral-400" />
-          <span>System Default</span>
+          <span>Ikuti Sistem</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
